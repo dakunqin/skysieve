@@ -12,7 +12,13 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 import uvicorn
-import win32crypt
+from contextlib import asynccontextmanager, suppress
+import logging
+import time
+
+WINDOWS = sys.platform == "win32"
+if WINDOWS:
+    import win32crypt
 from starlette.applications import Starlette
 from starlette.responses import HTMLResponse, JSONResponse
 from starlette.routing import Route
@@ -24,12 +30,12 @@ from .places import preview
 
 HOME = Path.home()/".skysieve"
 TASK = "SkySieve-ReturnWatch"
-HOST = "127.0.0.1:8790"
+HOST = "127.0.0.1:" + str(int(os.getenv("SKYSIEVE_PORT", "8790")))
 KEYS = "SERPAPI_KEY TELEGRAM_BOT_TOKEN TELEGRAM_CHAT_ID FEISHU_WEBHOOK_URL SMTP_HOST SMTP_PORT SMTP_USER SMTP_PASS ALERT_EMAIL_TO".split()
 
 
 def sql(stmt, args=()):
-    HOME.mkdir(exist_ok=True)
+    HOME.mkdir(mode=0o700, parents=True, exist_ok=True)
     with closing(sqlite3.connect(HOME/"admin.db",timeout=10)) as db, db:
         db.execute("CREATE TABLE IF NOT EXISTS kv(k TEXT PRIMARY KEY,v)")
         db.execute("CREATE TABLE IF NOT EXISTS history(id TEXT, time TEXT, data TEXT)")
@@ -45,9 +51,24 @@ def put(key,value):
     sql("INSERT OR REPLACE INTO kv VALUES(?,?)",(key,value))
 
 
+def cipher(create=False):
+    from cryptography.fernet import Fernet
+    path = HOME/"settings.key"
+    if create and not path.exists():
+        try:
+            with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as stream:
+                stream.write(Fernet.generate_key())
+        except FileExistsError:
+            pass
+    return Fernet(path.read_bytes())
+
+
 def settings():
     blob=get("secret")
-    saved=json.loads(win32crypt.CryptUnprotectData(blob,None,None,None,0)[1]) if blob else {}
+    saved = {}
+    if blob:
+        raw = win32crypt.CryptUnprotectData(blob,None,None,None,0)[1] if WINDOWS else cipher().decrypt(blob)
+        saved = json.loads(raw)
     return {k:saved.get(k,os.getenv(k,"")) for k in KEYS}
 
 
@@ -63,7 +84,9 @@ def configure(changes):
         raise ValueError("请使用飞书自定义机器人 HTTPS Webhook")
     if config["SMTP_PORT"] and not 1<=int(config["SMTP_PORT"])<=65535:
         raise ValueError("SMTP 端口无效")
-    put("secret",win32crypt.CryptProtectData(json.dumps(config).encode(),"SkySieve",None,None,None,0))
+    raw = json.dumps(config).encode()
+    encrypted = win32crypt.CryptProtectData(raw,"SkySieve",None,None,None,0) if WINDOWS else cipher(create=True).encrypt(raw)
+    put("secret",encrypted)
 
 
 def rules():
@@ -76,6 +99,10 @@ def schedule(hours=None):
     if hours is not None:
         if hours not in (0,1,3,6,12,24):
             raise ValueError("频率无效")
+        if not WINDOWS:
+            put("next_run", time.time()+hours*3600)
+            put("hours",hours)
+            return hours
         if hours:
             cmd=f'"{sys.executable}" -m skysieve.admin watch'
             res=call("/Create","/TN",TASK,"/SC","HOURLY","/MO",str(hours),"/TR",cmd,"/IT","/F")
@@ -84,6 +111,8 @@ def schedule(hours=None):
         if res.returncode:
             raise ValueError("任务计划操作失败，请检查当前 Windows 用户权限")
         put("hours",hours)
+    if not WINDOWS:
+        return get("hours",0)
     return get("hours",0) if call("/Query","/TN",TASK).returncode==0 else 0
 
 
@@ -180,7 +209,35 @@ async def api(req):
     except KeyError:
         return JSONResponse(dict(msg="参数无效或操作失败，请检查配置和任务计划权限"),400)
     except Exception:
-        return JSONResponse(dict(msg="本机操作失败，请检查 Windows 用户及数据目录权限"),500)
+        return JSONResponse(dict(msg="本机操作失败，请检查运行账户及数据目录权限"),500)
+
+
+async def tick():
+    hours = schedule()
+    if hours and time.time() >= get("next_run",0):
+        put("next_run", time.time()+hours*3600)
+        await watch()
+
+
+async def worker():
+    while True:
+        try:
+            await tick()
+        except Exception:
+            logging.error("SkySieve scheduled check failed")
+        await asyncio.sleep(30)
+
+
+@asynccontextmanager
+async def lifespan(app):
+    task = None if WINDOWS else asyncio.create_task(worker())
+    try:
+        yield
+    finally:
+        if task:
+            task.cancel()
+            with suppress(asyncio.CancelledError):
+                await task
 
 
 async def index(req):
@@ -188,16 +245,15 @@ async def index(req):
                         headers={"Content-Security-Policy":"default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"})
 
 
-app=Starlette(routes=[Route("/",index),Route("/api",api,methods=["POST"])])
+app=Starlette(lifespan=lifespan,routes=[Route("/",index),Route("/api",api,methods=["POST"])])
 
 
 def main():
     if sys.argv[1:]==["watch"]:
         asyncio.run(watch())
     else:
-        uvicorn.run(app,host="127.0.0.1",port=8790,access_log=False)
+        uvicorn.run(app,host=os.getenv("SKYSIEVE_BIND","127.0.0.1"),port=8790,access_log=False)
 
 
 if __name__=="__main__":
     main()
-

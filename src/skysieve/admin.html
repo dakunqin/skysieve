@@ -11,8 +11,8 @@
 <article><h2>查询记录</h2><div id="logs"></div></article>
 </section>
 <section><div class="row spread"><h1>监控规则</h1><button class="primary" onclick="edit()">＋ 新建规则</button></div><p>SerpApi · 一名成人 · 经济舱往返。每组日期核查最低可选去程对应的返程，不将两张单程相加。</p><div id="list"></div></section>
-<section><h1>接口与推送</h1><p>配置由 Windows 当前账户加密保存。留空保留原值，勾选清除后保存可停用。请先保存再测试。</p><form id="config"><div id="fields"></div><button class="primary">保存配置</button> <button type="button" onclick="if(confirm('向所有已配置的渠道发送一条测试消息？'))action('test')">发送测试消息</button></form></section>
-<section><h1>定时任务</h1><article><h2 id="job"></h2><p>使用 Windows 任务计划程序，当前用户登录且电脑联网时可独立巡检，无需保持网页打开。仅检查已启用且未过期的规则。</p><label>巡检频率<select id="hours"><option value="0">关闭任务</option><option value="1">每小时</option><option value="3">每 3 小时</option><option value="6">每 6 小时</option><option value="12">每 12 小时</option><option value="24">每天</option></select></label><p id="usage"></p><button class="primary" onclick="scheduleJob()">应用设置</button></article><article><h2>提醒策略</h2>达到或低于目标价时发送消息。成功后需再降至少 5 个报价货币单位才会重复提醒。手动查询不推送。</article></section>
+<section><h1>接口与推送</h1><p>配置在本地加密保存。留空保留原值，勾选清除后保存可停用。请先保存再测试。</p><form id="config"><div id="fields"></div><button class="primary">保存配置</button> <button type="button" onclick="if(confirm('向所有已配置的渠道发送一条测试消息？'))action('test')">发送测试消息</button></form></section>
+<section><h1>定时任务</h1><article><h2 id="job"></h2><p>Windows 通过任务计划程序运行，需用户登录。Docker 由容器定时巡检，需保持容器运行。两者都可关闭网页。仅检查已启用且未过期的规则。</p><label>巡检频率<select id="hours"><option value="0">关闭任务</option><option value="1">每小时</option><option value="3">每 3 小时</option><option value="6">每 6 小时</option><option value="12">每 12 小时</option><option value="24">每天</option></select></label><p id="usage"></p><button class="primary" onclick="scheduleJob()">应用设置</button></article><article><h2>提醒策略</h2>达到或低于目标价时发送消息。成功后需再降至少 5 个报价货币单位才会重复提醒。手动查询不推送。</article></section>
 </main>
 <dialog id="modal"><form id="editor"><h2>往返监控规则</h2><div id="inputs" class="grid two"></div><p>例：英国、上海浦东国际机场、London Heathrow。多机场用逗号分隔。国家只覆盖最多 5 个代表机场，保存后固定为下列三字码。</p><p id="places" aria-live="polite"></p><p id="cost"></p><label><input type="checkbox" name="direct"> 仅直飞</label>　<label><input type="checkbox" name="active"> 参与定时巡检</label><p>日期首尾相同即指定单日。更换航线、日期、币种或直飞条件会开始新的历史序列。</p><div class="row spread"><button type="button" onclick="modal.close()">取消</button><button class="primary">保存规则</button></div></form></dialog>
 <div id="toast" hidden></div>
@@ -57,7 +57,7 @@ function fields(){
 $('config').onsubmit=e=>{e.preventDefault();let values={};for(const [k,v] of new FormData(e.target)){if(k.startsWith('clear'))values[k.slice(5)]='';else if(v)values[k]=v}action('config',{values})}
 function usage(){const h=+$('hours').value;$('usage').textContent='预计每天最多 '+(h?Object.values(state.rules).filter(r=>r.active).reduce((a,r)=>a+count(r),0)*24/h:0)+' 次请求，请核对 SerpApi 额度。'}
 $('hours').onchange=usage
-function scheduleJob(){const hours=+$('hours').value;if(hours===state.hours)return toast('频率未改变');if(confirm(hours?'启用定时查询并在达标时发送通知？':'移除 Windows 定时任务？'))action('schedule',{hours})}
+function scheduleJob(){const hours=+$('hours').value;if(hours===state.hours)return toast('频率未改变');if(confirm(hours?'启用定时查询并在达标时发送通知？':'关闭定时巡检？'))action('schedule',{hours})}
 function route(r){return esc(r.origin+' → '+r.destination+'　去 '+r.start+' ~ '+r.end+'　返 '+r.back+' ~ '+r.last)}
 function display(){
  const r=state.rules[id],logs=state.history[id]||[],rows=logs.filter(x=>x.best).reverse(),prices=rows.map(x=>x.best.price)

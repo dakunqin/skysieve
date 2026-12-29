@@ -134,7 +134,7 @@ async def roundtrip(origin, destination, date, return_date, date_end=None,
     try:
         key=settings()["SERPAPI_KEY"]
     except Exception:
-        raise ValueError("无法读取后台配置，请使用保存密钥的 Windows 账户") from None
+        raise ValueError("无法读取后台配置，请使用保存密钥的账户和数据目录") from None
     result=await search(rule,key)
     result["results"]=result["results"][:top_k]
     return result

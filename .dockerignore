@@ -1,0 +1,8 @@
+*
+!pyproject.toml
+!uv.lock
+!src/
+!src/skysieve/
+!src/skysieve/*.py
+!src/skysieve/admin.html
+!src/skysieve/airports.json

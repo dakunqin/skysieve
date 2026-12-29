@@ -1,0 +1,14 @@
+services:
+  skysieve:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${SKYSIEVE_PORT:-8790}:8790"
+    environment:
+      SKYSIEVE_PORT: "${SKYSIEVE_PORT:-8790}"
+    volumes:
+      - data:/home/sieve
+    security_opt:
+      - no-new-privileges:true
+volumes:
+  data:

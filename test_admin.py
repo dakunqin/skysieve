@@ -98,3 +98,20 @@ class SharedEntryTests(unittest.TestCase):
             self.assertEqual(len(seen),4)
             self.assertTrue(all(p["api_key"]=="fake-test-key" for p in seen))
             self.assertEqual(seen[:2],seen[2:])
+
+class ContainerTests(unittest.IsolatedAsyncioTestCase):
+    async def test_settings_and_due_checks(self):
+        with TemporaryDirectory() as tmp, patch.object(admin,"HOME",Path(tmp)), patch.object(admin,"WINDOWS",False), patch.object(admin,"watch",new_callable=AsyncMock) as watch:
+            admin.configure({"SERPAPI_KEY":"temporary-sample"})
+            self.assertNotIn(b"temporary-sample",admin.get("secret"))
+            self.assertEqual(admin.settings()["SERPAPI_KEY"],"temporary-sample")
+            admin.schedule(3)
+            await admin.tick()
+            watch.assert_not_awaited()
+            admin.put("next_run",1)
+            await admin.tick()
+            await admin.tick()
+            watch.assert_awaited_once()
+            admin.schedule(0)
+            await admin.tick()
+            watch.assert_awaited_once()
