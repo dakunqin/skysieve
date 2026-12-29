@@ -1,0 +1,27 @@
+[
+  {
+    "name": "伦敦-东京进大阪出暑假开口程",
+    "trip_type": "roundtrip",
+    "origin": "LON",
+    "destination": "TYO",
+    "return_from": "KIX",
+    "date": "2027-07-10",
+    "flex_days": 2,
+    "min_stay_days": 7,
+    "max_stay_days": 10,
+    "target_price": 650,
+    "currency": "GBP",
+    "include_virtual_interline": true
+  },
+  {
+    "name": "上海-首尔周末单程",
+    "trip_type": "oneway",
+    "origin": "SHA",
+    "destination": "SEL",
+    "date": "2027-05-15",
+    "flex_days": 1,
+    "target_price": 120,
+    "currency": "USD",
+    "include_virtual_interline": false
+  }
+]

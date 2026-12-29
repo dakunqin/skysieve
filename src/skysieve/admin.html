@@ -1,0 +1,88 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>云筛 · 机票监控</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f3f6fa;color:#162c48;font:14px/1.65 "Segoe UI","Microsoft Yahei",sans-serif}header{background:#102943;color:white;padding:20px 6%;display:flex;align-items:center;gap:24px}strong{font-size:21px}i{color:#60e4be;font-style:normal}main{max-width:1160px;margin:auto;padding:32px 24px}nav,.row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.spread{justify-content:space-between}nav{margin-right:auto}button,input,select{font:inherit;border-radius:9px;padding:9px 15px;border:1px solid #d8e1eb;background:white;color:inherit}button{cursor:pointer;font-weight:600}button:hover{border-color:#008b80}button:disabled{opacity:.55}nav button{background:transparent;border:none;color:#bed0df}nav button.on{color:white;background:#28435e}.primary{background:#00796e;color:white;border-color:transparent}.danger{color:#af3441}article,dialog{background:white;border:1px solid #e2e8ef;border-radius:16px;padding:24px;margin:16px 0;color:inherit}dialog{width:min(620px,95vw);margin:auto}dialog::backdrop{background:#09234070}.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}.grid article{margin:0}.two{grid-template-columns:1fr 1fr}small,p,label{color:#63768d;font-size:13px}h1,h2,p{margin:0 0 10px}h1{font-size:26px}h2{font-size:17px}b{display:block;font-size:26px;margin-top:5px}label input:not([type=checkbox]),select{display:block;width:100%;color:#142e49;margin-top:5px}section{display:none}section.on{display:block}a{color:#00796e}.pill{background:#e2f6ef;color:#00796e;padding:4px 12px;border-radius:28px}.line{border-top:1px solid #edf0f4;padding:14px 0;overflow-wrap:anywhere}#toast{position:fixed;bottom:25px;left:50%;transform:translateX(-50%);background:#102943;color:white;padding:12px 25px;border-radius:12px;z-index:10}#plot svg{width:100%;display:block}#plot{padding-top:15px}.empty{text-align:center;padding:38px 10px;color:#63768d;background:#f7fafc;border-radius:10px}form button{margin-top:18px}input[type=checkbox]{accent-color:teal}#choose{width:auto;max-width:100%}summary{cursor:pointer} @media(max-width:740px){header{flex-wrap:wrap;gap:8px}.grid{grid-template-columns:1fr}main{padding:16px}article{padding:16px}nav button{padding:8px}header small{display:none}}
+</style>
+<header><strong><i>✈</i> SkySieve 云筛</strong><nav><button class="on">价格概览</button><button>监控规则</button><button>接口与推送</button><button>定时任务</button></nav><small style="color:#afcfdd">● 本机管理</small></header>
+<main>
+<section class="on">
+<div class="row spread"><h1>往返票价</h1><div class="row"><select id="choose" aria-label="选择航线"></select><button onclick="refresh()">刷新</button><button class="primary" onclick="edit()">＋ 新建规则</button></div></div>
+<p id="route"></p><div id="stats" class="grid"></div>
+<article><div class="row spread"><h2>历史最低报价走势</h2><button class="primary" id="query" onclick="runQuery()">查询并记录</button></div><div id="plot"></div></article>
+<article><h2>查询记录</h2><div id="logs"></div></article>
+</section>
+<section><div class="row spread"><h1>监控规则</h1><button class="primary" onclick="edit()">＋ 新建规则</button></div><p>SerpApi · 一名成人 · 经济舱往返。每组日期核查最低可选去程对应的返程，不将两张单程相加。</p><div id="list"></div></section>
+<section><h1>接口与推送</h1><p>配置由 Windows 当前账户加密保存。留空保留原值，勾选清除后保存可停用。请先保存再测试。</p><form id="config"><div id="fields"></div><button class="primary">保存配置</button> <button type="button" onclick="if(confirm('向所有已配置的渠道发送一条测试消息？'))action('test')">发送测试消息</button></form></section>
+<section><h1>定时任务</h1><article><h2 id="job"></h2><p>使用 Windows 任务计划程序，当前用户登录且电脑联网时可独立巡检，无需保持网页打开。仅检查已启用且未过期的规则。</p><label>巡检频率<select id="hours"><option value="0">关闭任务</option><option value="1">每小时</option><option value="3">每 3 小时</option><option value="6">每 6 小时</option><option value="12">每 12 小时</option><option value="24">每天</option></select></label><p id="usage"></p><button class="primary" onclick="scheduleJob()">应用设置</button></article><article><h2>提醒策略</h2>达到或低于目标价时发送消息。成功后需再降至少 5 个报价货币单位才会重复提醒。手动查询不推送。</article></section>
+</main>
+<dialog id="modal"><form id="editor"><h2>往返监控规则</h2><div id="inputs" class="grid two"></div><p>例：英国、上海浦东国际机场、London Heathrow。多机场用逗号分隔。国家只覆盖最多 5 个代表机场，保存后固定为下列三字码。</p><p id="places" aria-live="polite"></p><p id="cost"></p><label><input type="checkbox" name="direct"> 仅直飞</label>　<label><input type="checkbox" name="active"> 参与定时巡检</label><p>日期首尾相同即指定单日。更换航线、日期、币种或直飞条件会开始新的历史序列。</p><div class="row spread"><button type="button" onclick="modal.close()">取消</button><button class="primary">保存规则</button></div></form></dialog>
+<div id="toast" hidden></div>
+<script>
+const $=id=>document.getElementById(id), esc=s=>String(s??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
+let state,id='',editing='',timer
+const modal=$('modal'),form=$('editor'), nav=[...document.querySelectorAll('nav button')]
+function page(n){nav.forEach((b,i)=>{b.classList.toggle('on',i===n);document.querySelectorAll('section')[i].classList.toggle('on',i===n)})}
+nav.forEach((b,i)=>b.onclick=()=>page(i))
+function toast(s){clearTimeout(timer);$('toast').textContent=s;$('toast').hidden=false;timer=setTimeout(()=>$('toast').hidden=true,6000)}
+async function api(op,data={}){
+ const res=await fetch('/api',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({op,...data})})
+ const v=await res.json();if(!res.ok)throw Error(v.msg);return v
+}
+async function action(op,data={}){
+ try{const v=await api(op,data);if(op==='save'){id=v.id;modal.close();page(0)}toast(v.msg);await refresh()}catch(e){if(modal.open)alert(e.message);else toast(e.message)}
+}
+const controls={name:'规则名称',currency:'货币',origin:'出发地 · 国家 / 机场名 / 三字码',destination:'到达地 · 国家 / 机场名 / 三字码',start:'最早去程',end:'最晚去程',back:'最早返程',last:'最晚返程',target:'往返目标价'}
+const sample={name:'英国回国 · 上海',currency:'GBP',origin:'LHR,LGW',destination:'PVG',start:'2027-01-08',end:'2027-01-10',back:'2027-02-08',last:'2027-02-10',target:500}
+const count=r=>2*(1+(Date.parse(r.end)-Date.parse(r.start))/86400000)*(1+(Date.parse(r.last)-Date.parse(r.back))/86400000)
+$('inputs').innerHTML=Object.entries(controls).map(([k,t])=>'<label>'+t+(k==='currency'?'<select name="currency">'+['GBP','CNY','USD','EUR','HKD'].map(c=>'<option>'+c+'</option>').join('')+'</select>':'<input required name="'+k+'" type="'+(['start','end','back','last'].includes(k)?'date':k==='target'?'number':'text')+'" min="0.01" step="'+(k==='target'?'0.01':'1')+'">')+'</label>').join('')
+function edit(k=''){editing=k;form.reset();for(const [n,v] of Object.entries(state.rules[k]||sample)){const x=form.elements[n];if(x.type==='checkbox')x.checked=v;else x.value=v}form.oninput();modal.showModal()}
+let pending,seq=0
+function previewPlaces(){
+ clearTimeout(pending)
+ const n=++seq
+ const {origin,destination}=Object.fromEntries(new FormData(form))
+ $('places').textContent="正在解析机场…"
+ pending=setTimeout(async()=>{
+  try{
+   const v=await api("preview",{origin,destination})
+   if(n===seq)$('places').textContent="去程出发："+v.origin+"　到达："+v.destination
+  }catch(e){if(n===seq)$('places').textContent=e.message}
+ },240)
+}
+form.oninput=()=>{previewPlaces();$('cost').textContent='每轮最多 '+(count(Object.fromEntries(new FormData(form)))||0)+' 次 API 请求，最多 31 组日期'}
+form.onsubmit=e=>{e.preventDefault();let rule=Object.fromEntries(new FormData(form));action('save',{id:editing,rule})}
+const groups=[['SerpApi · Google Flights',{SERPAPI_KEY:'API Key'}],['Telegram',{TELEGRAM_BOT_TOKEN:'Bot Token',TELEGRAM_CHAT_ID:'Chat ID'}],['飞书 · 自定义机器人',{FEISHU_WEBHOOK_URL:'Webhook 地址'}],['邮件 · SMTP SSL',{SMTP_HOST:'服务器',SMTP_PORT:'端口（默认 465）',SMTP_USER:'发件账号',SMTP_PASS:'邮箱授权码',ALERT_EMAIL_TO:'收件邮箱'}]]
+function fields(){
+ $('fields').innerHTML=groups.map(([title,g])=>'<article><h2>'+title+'</h2><div class="grid two">'+Object.entries(g).map(([k,t])=>'<div><label>'+t+'<input name="'+k+'" type="password" autocomplete="new-password" placeholder="'+(state.configured.includes(k)?'已配置 ••••••':'未配置')+'"></label><label><input type="checkbox" name="clear'+k+'"> 清除</label></div>').join('')+'</div></article>').join('')
+}
+$('config').onsubmit=e=>{e.preventDefault();let values={};for(const [k,v] of new FormData(e.target)){if(k.startsWith('clear'))values[k.slice(5)]='';else if(v)values[k]=v}action('config',{values})}
+function usage(){const h=+$('hours').value;$('usage').textContent='预计每天最多 '+(h?Object.values(state.rules).filter(r=>r.active).reduce((a,r)=>a+count(r),0)*24/h:0)+' 次请求，请核对 SerpApi 额度。'}
+$('hours').onchange=usage
+function scheduleJob(){const hours=+$('hours').value;if(hours===state.hours)return toast('频率未改变');if(confirm(hours?'启用定时查询并在达标时发送通知？':'移除 Windows 定时任务？'))action('schedule',{hours})}
+function route(r){return esc(r.origin+' → '+r.destination+'　去 '+r.start+' ~ '+r.end+'　返 '+r.back+' ~ '+r.last)}
+function display(){
+ const r=state.rules[id],logs=state.history[id]||[],rows=logs.filter(x=>x.best).reverse(),prices=rows.map(x=>x.best.price)
+ $('query').disabled=!r;$('route').textContent=r?route(r):'创建规则并配置 SerpApi 后开始记录价格'
+ $('stats').innerHTML=['最近报价','历史最低','目标价格'].map((s,i)=>'<article><small>'+s+'</small><b>'+([prices.at(-1),prices.length?Math.min(...prices):null,r?.target][i]?r.currency+' '+[prices.at(-1),Math.min(...prices),r.target][i]:'—')+'</b></article>').join('')
+ $('plot').innerHTML='<div class="empty">暂无价格记录 · 查询后将在这里绘制趋势</div>'
+ if(rows.length){
+ const a=Math.min(...prices,r.target),b=Math.max(...prices,r.target),y=v=>185-145*(v-a)/(b-a||1),x=i=>85+820*i/Math.max(1,rows.length-1)
+ $('plot').innerHTML='<svg viewBox="0 0 960 230">'+[a,...(a===b?[]:[b])].map(v=>'<text x="5" y="'+y(v)+'">'+v+'</text>').join('')+'<path stroke="#db9747" stroke-dasharray="6 4" d="M75 '+y(r.target)+'h850"/><polyline stroke="#008377" stroke-width="3" fill="none" points="'+prices.map((v,i)=>x(i)+','+y(v)).join(' ')+'"/>'+prices.map((v,i)=>'<circle cx="'+x(i)+'" cy="'+y(v)+'" fill="#008377" r="4"><title>'+rows[i].time+' · '+v+'</title></circle>').join('')+'<text x="75" y="222">'+rows[0].time+'</text><text x="760" y="222">'+rows.at(-1).time+'</text></svg><small>按查询顺序 · 绿色为最低套票价，橙色虚线为目标价 · 最近 200 条记录</small>'
+ }
+ $('logs').innerHTML=logs.map(x=>'<details class="line"><summary>'+esc(x.time.replace('T',' '))+'　'+(x.best?x.currency+' '+x.best.price+' · ':'')+esc(x.status)+'</summary>'+(x.results||[]).map(f=>'<div class="line">'+x.currency+' '+f.price+'　'+esc(f.outbound)+'<br>'+esc(f.inbound)+(f.is_open_jaw?' · 返程机场不同，请复核接驳':'')+(f.url?.startsWith('https://www.google.com/travel/')?'　<a target="_blank" rel="noopener" href="'+esc(f.url)+'">复查报价 ↗</a>':'')+'</div>').join('')+(x.missed?'无匹配日期组合 '+x.missed+' 组':'')+'</details>').join('')||'<p>还没有巡检记录</p>'
+}
+$('choose').onchange=e=>{id=e.target.value;display()}
+async function runQuery(){
+ if(!state.configured.includes('SERPAPI_KEY')){page(2);return toast('请先保存 SerpApi 密钥')}
+ if(!confirm('最多使用 '+count(state.rules[id])+' 次请求，继续？'))return
+ $('query').disabled=true;$('query').textContent='正在核对往返报价…';await action('run',{id});$('query').textContent='查询并记录';display()
+}
+async function refresh(){
+ try{state=await api('state')}catch(e){return toast(e.message)}
+ if(!state.rules[id])id=Object.keys(state.rules)[0]||''
+ $('choose').innerHTML=Object.entries(state.rules).map(([k,r])=>'<option value="'+k+'">'+esc(r.name)+'</option>').join('')||'<option>暂无规则</option>'
+ $('choose').value=id
+ $('list').innerHTML=Object.entries(state.rules).map(([k,r])=>`<article><div class="row spread"><h2>${esc(r.name)}　<span class="pill">${r.active?'参与巡检':'已暂停'}</span></h2><div class="row"><button onclick="id='${k}';page(0);refresh()">查看价格</button><button onclick="edit('${k}')">编辑</button><button class="danger" onclick="if(confirm('移除此规则并隐藏历史记录？'))action('delete',{id:'${k}'})">移除</button></div></div>${route(r)}<p>${r.currency} ${r.target} · ${r.direct?'直飞':'允许中转'} · 最多 ${count(r)} 次请求 / 轮</p></article>`).join('')||'<article>暂无监控规则</article>'
+ $('hours').value=state.hours;$('job').textContent=state.hours?'每 '+state.hours+' 小时巡检一次':'尚未启用定时任务';usage();fields();display()
+}
+refresh()
+</script></html>
